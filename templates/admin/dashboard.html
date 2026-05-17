@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard — DentaBot{% endblock %}
+
+{% block content %}
+
+<!-- Page header -->
+<div style="margin-bottom: 1.75rem;">
+    <h1 style="font-size: 1.4rem; font-weight: 700;">Dashboard</h1>
+    <p class="text-muted mt-1">Welcome back, {{ current_user.doctor_name }}</p>
+</div>
+
+<!-- Stats row -->
+<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.75rem;">
+    <div class="card" style="padding: 1.25rem;">
+        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Documents</div>
+        <div style="font-size: 2rem; font-weight: 700; margin-top: 0.25rem;">{{ docs|length }}</div>
+    </div>
+    <div class="card" style="padding: 1.25rem;">
+        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Total Chunks</div>
+        <div style="font-size: 2rem; font-weight: 700; margin-top: 0.25rem;">{{ docs | sum(attribute='chunk_count') }}</div>
+    </div>
+    <div class="card" style="padding: 1.25rem;">
+        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Status</div>
+        <div style="font-size: 1rem; font-weight: 600; margin-top: 0.5rem;">
+            {% if docs %}
+                <span class="badge badge-green">Active</span>
+            {% else %}
+                <span class="badge badge-yellow">No docs yet</span>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Upload -->
+<div class="card mb-2">
+    <div class="card-title">Upload Document</div>
+    <form method="POST" action="{{ url_for('admin.upload') }}" enctype="multipart/form-data">
+        <div style="display: flex; gap: 1rem; align-items: flex-end;">
+            <div class="form-group" style="flex: 1; margin: 0;">
+                <label>Choose file</label>
+                <input type="file" name="file" accept=".pdf,.docx,.doc,.txt,.pptx,.csv">
+            </div>
+            <button type="submit" class="btn btn-primary" style="height: 40px;">Upload</button>
+        </div>
+        <p class="text-muted mt-1">Supported: PDF, DOCX, TXT, PPTX, CSV — max 50 MB</p>
+    </form>
+</div>
+
+<!-- Documents table -->
+<div class="card mb-2">
+    <div class="card-title">Your Documents</div>
+
+    {% if docs %}
+    <table>
+        <thead>
+            <tr>
+                <th>File</th>
+                <th>Type</th>
+                <th>Chunks</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for doc in docs %}
+            <tr>
+                <td style="font-weight: 500; color: var(--gray-900);">{{ doc.original_filename }}</td>
+                <td>
+                    <span class="badge" style="background: var(--blue-light); color: var(--blue);">
+                        {{ doc.file_type.upper() }}
+                    </span>
+                </td>
+                <td>{{ doc.chunk_count }}</td>
+                <td>
+                    {% if doc.processed %}
+                        <span class="badge badge-green">Processed</span>
+                    {% else %}
+                        <span class="badge badge-yellow">Pending</span>
+                    {% endif %}
+                </td>
+                <td style="text-align: right;">
+                    <form method="POST" action="{{ url_for('admin.delete', doc_id=doc.id) }}"
+                          onsubmit="return confirm('Delete {{ doc.original_filename }}?')">
+                        <button type="submit" class="btn btn-danger" style="padding: 0.3rem 0.75rem; font-size: 0.8rem;">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div style="text-align: center; padding: 2.5rem 1rem; color: var(--gray-400);">
+        <div style="font-size: 2rem; margin-bottom: 0.5rem;">📄</div>
+        <p style="font-weight: 500;">No documents yet</p>
+        <p style="font-size: 0.85rem; margin-top: 0.25rem;">Upload a file above to get started</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Embed code -->
+<div class="card">
+    <div class="card-title">Your Embed Code</div>
+    <p class="text-muted mb-1">Paste this into your clinic website where you want the chat bubble to appear.</p>
+    <textarea rows="3" readonly onclick="this.select()"
+              style="font-family: 'Courier New', monospace; font-size: 0.82rem; background: var(--gray-50); color: var(--gray-700); resize: none;">{{ embed_code }}</textarea>
+    <div class="gap-row mt-2">
+        <a href="{{ url_for('admin.getWidget') }}" class="btn btn-secondary">Customize Widget</a>
+        <button class="btn btn-secondary" onclick="
+            navigator.clipboard.writeText(document.querySelector('textarea').value);
+            this.textContent = 'Copied!';
+            setTimeout(() => this.textContent = 'Copy Code', 2000);
+        ">Copy Code</button>
+    </div>
+</div>
+
+{% endblock %}

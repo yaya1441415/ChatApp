@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Create account — DentaBot{% endblock %}
+
+{% block content %}
+<div style="max-width: 460px; margin: 4rem auto;">
+
+    <div style="text-align: center; margin-bottom: 2rem;">
+        <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🦷</div>
+        <h1 style="font-size: 1.5rem; font-weight: 700;">Create your account</h1>
+        <p class="text-muted mt-1">Set up your clinic chatbot in minutes</p>
+    </div>
+
+    <div class="card">
+        <form method="POST" action="{{ url_for('auth.register') }}">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="clinic_name">Clinic Name</label>
+                    <input type="text" id="clinic_name" name="clinic_name" placeholder="Bright Smiles Clinic" required autofocus>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="doctor_name">Doctor Name</label>
+                    <input type="text" id="doctor_name" name="doctor_name" placeholder="Dr. Smith" required>
+                </div>
+            </div>
+            <hr class="divider">
+            <div class="form-group">
+                <label for="email">Email address</label>
+                <input type="email" id="email" name="email" placeholder="you@clinic.com" required>
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" placeholder="Choose a strong password" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full mt-1">Create account</button>
+        </form>
+    </div>
+
+    <p style="text-align: center; margin-top: 1.25rem; font-size: 0.875rem; color: var(--gray-500);">
+        Already have an account?
+        <a href="{{ url_for('auth.login') }}" style="color: var(--blue); font-weight: 500; text-decoration: none;">Sign in</a>
+    </p>
+</div>
+{% endblock %}
