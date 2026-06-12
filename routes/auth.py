@@ -1,35 +1,53 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_user, logout_user, login_required
 from extensions import db
-from models import Dentist
+from models import User, Organization, Membership, Invite
+from datetime import datetime
+import re
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+def _slugify(text):
+    text = text.lower().strip()
+    text = re.sub(r'[^\w\s-]', '', text)
+    text = re.sub(r'[\s_]+', '-', text)
+    return text
+
 
 @auth_bp.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
-        email = request.form['email']
-        clinic_name = request.form['clinic_name']
-        doctor_name = request.form['doctor_name']
+        email = request.form['email'].strip().lower()
+        org_name = request.form['org_name'].strip()
         password = request.form['password']
 
-        if not email or not clinic_name or not doctor_name or not password:
+        if not email or not org_name or not password:
             flash('All fields are required')  
             return render_template('auth/register.html')
         
-        email = email.strip().lower()
-        exist = Dentist.query.filter_by(email=email).first()
+        exist = User.query.filter_by(email=email).first()
         if exist:
             flash("email already Exist")
             return render_template('auth/register.html')
+        
+        slug = _slugify(org_name)
+        if Organization.query.filter_by(slug=slug).first():
+            flash('Organization name already taken')
+            return render_template('auth/register.html')
 
-        registered_dentist = Dentist(email=email, clinic_name=clinic_name, doctor_name=doctor_name)
-        registered_dentist.set_password(password)#set_password hashes the password
+        user = User(email=email)
+        user.set_password(password)
+        db.session.add(user)
 
-        db.session.add(registered_dentist) #puts obj in the cart 
-        db.session.commit()#atually writes to the DB
+        org = Organization(name=org_name, slug=slug)
+        db.session.add(org)
+        db.session.flush()  # get user.id and org.id before commit
 
-        login_user(registered_dentist)
+        membership = Membership(user_id=user.id, org_id=org.id, role='admin')
+        db.session.add(membership)
+        db.session.commit()
+
+        login_user(user)
         return redirect(url_for('admin.get_dashboard'))
 
     return render_template('auth/register.html')
@@ -37,20 +55,56 @@ def register():
 @auth_bp.route('/login', methods = ['GET','POST'])
 def login():
     if request.method == 'POST':
-        email = request.form['email']
-        password = request.form['password']
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
 
-        dentist = Dentist.query.filter_by(email=email).first()
-
-        if not dentist or not dentist.check_password(password):
+        user = User.query.filter_by(email=email).first()
+        if not user or not user.check_password(password):
             flash('Invalid email or password')  # vague on purpose, don't hint which is wrong
             return redirect(url_for('auth.login'))
         
-        login_user(dentist)
+        login_user(user)
         return redirect(url_for('admin.get_dashboard'))
-    
+        
     return render_template('auth/login.html')
     
+@auth_bp.route('/join/<token>', methods=['GET', 'POST'])
+def join(token):
+    if request.method == 'GET':
+        invite = Invite.query.filter_by(token=token).first()
+        now = datetime.now()
+        if not invite or invite.expires_at < now:
+            flash('Invite doesn\'t exist anymore')  # vague on purpose, don't hint which is wrong
+            return redirect(url_for('auth.login'))
+        return render_template('auth/join.html', invite=invite, token=token)
+    
+    if request.method == 'POST':
+        invite = Invite.query.filter_by(token=token).first()
+        now = datetime.now()
+        if not invite or invite.expires_at < now:
+            flash('Invite doesn\'t exist anymore')  # vague on purpose, don't hint which is wrong
+            return redirect(url_for('auth.login'))
+
+        password = request.form.get('password', '')
+        if not password:
+            flash('Password is required')
+            return render_template('auth/join.html', invite=invite, token=token)
+
+        user = User(email=invite.email)
+        user.set_password(password)
+
+        db.session.add(user)
+        db.session.flush()
+
+        membership = Membership(user_id=user.id, org_id=invite.org_id, role='member')
+        db.session.add(membership)
+
+        db.session.delete(invite)
+        db.session.commit()
+
+        login_user(user)
+        return redirect(url_for('admin.get_dashboard'))
+
 
 @auth_bp.route('/logout') 
 @login_required 

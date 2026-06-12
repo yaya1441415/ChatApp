@@ -63,7 +63,7 @@
         }
 
         .nav-brand::before {
-            content: '🦷';
+            content: '🧠';
             font-size: 1.2rem;
         }
 
@@ -274,18 +274,24 @@
 
 {% if current_user.is_authenticated %}
 <nav>
-    <div class="nav-brand">DentaBot</div>
+    <div class="nav-brand">RAG Lab</div>
     <div class="nav-right">
-        <span class="nav-clinic">{{ current_user.clinic_name }}</span>
-        <a href="{{ url_for('admin.analytics') }}" class="nav-link">Analytics</a>
-        <a href="{{ url_for('admin.getWidget') }}" class="nav-link">Widget Settings</a>
+        {% if org %}<span class="nav-clinic">{{ org.name }}</span>{% endif %}
+        <a href="{{ url_for('admin.get_dashboard') }}" class="nav-link">Vector Store</a>
+        <a href="{{ url_for('admin.analytics') }}" class="nav-link">Query Logs</a>
+        <a href="{{ url_for('admin.eval_rag') }}" class="nav-link">Evaluator</a>
+        {% if role == 'admin' %}
+        <a href="{{ url_for('admin.getWidget') }}" class="nav-link">Pipeline Config</a>
+        {% endif %}
         <a href="{{ url_for('auth.logout') }}" class="nav-link danger">Logout</a>
     </div>
 </nav>
 
+{% if org %}
 <script src="{{ url_for('static', filename='widget.js') }}"
-        data-dentist-id="{{ current_user.id }}">
+        data-dentist-id="{{ org.id }}">
 </script>
+{% endif %}
 {% endif %}
 
 <div class="container">

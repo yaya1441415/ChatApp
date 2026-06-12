@@ -1,0 +1,187 @@
+{% extends 'base.html' %}
+{% block title %}RAG Evaluator — DentaBot{% endblock %}
+
+{% block content %}
+
+<div style="margin-bottom: 1.75rem; display: flex; justify-content: space-between; align-items: flex-start;">
+    <div>
+        <h1 style="font-size: 1.4rem; font-weight: 700;">RAG Evaluator</h1>
+        <p class="text-muted mt-1">Test a question and score how faithful the answer is to your documents.</p>
+    </div>
+</div>
+
+<!-- Question input -->
+<div class="card mb-2">
+    <div class="card-title">Test a Question</div>
+    <div class="form-group">
+        <textarea id="question" rows="3" placeholder="e.g. Do you offer teeth whitening?"></textarea>
+    </div>
+    <button class="btn btn-primary" onclick="runEval(event)">Run Eval</button>
+</div>
+
+<!-- Result (hidden until eval runs) -->
+<div id="result-card" class="card mb-2" style="display: none;">
+    <div class="card-title">Result</div>
+
+    <!-- Scores -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem;">
+        <div style="padding: 1rem; background: var(--gray-50); border-radius: 8px;">
+            <div class="text-muted" style="font-size: 0.75rem; font-weight: 600;
+                         text-transform: uppercase; letter-spacing: 0.05em;">Faithfulness</div>
+            <div id="result-score" style="font-size: 2.5rem; font-weight: 700; line-height: 1.2;"></div>
+            <div id="result-reason" class="text-muted" style="font-size: 0.8rem; margin-top: 0.25rem;"></div>
+        </div>
+        <div style="padding: 1rem; background: var(--gray-50); border-radius: 8px;">
+            <div class="text-muted" style="font-size: 0.75rem; font-weight: 600;
+                         text-transform: uppercase; letter-spacing: 0.05em;">Relevancy</div>
+            <div id="result-relevancy-score" style="font-size: 2.5rem; font-weight: 700; line-height: 1.2;"></div>
+            <div id="result-relevancy-reason" class="text-muted" style="font-size: 0.8rem; margin-top: 0.25rem;"></div>
+        </div>
+        <div style="padding: 1rem; background: var(--gray-50); border-radius: 8px;">
+            <div class="text-muted" style="font-size: 0.75rem; font-weight: 600;
+                         text-transform: uppercase; letter-spacing: 0.05em;">Precision@k</div>
+            <div id="result-precision" style="font-size: 2.5rem; font-weight: 700; line-height: 1.2;"></div>
+            <div class="text-muted" style="font-size: 0.8rem; margin-top: 0.25rem;">chunks above threshold</div>
+        </div>
+    </div>
+
+    <!-- Answer -->
+    <div style="margin-bottom: 1.25rem;">
+        <div class="text-muted" style="font-size: 0.75rem; font-weight: 600;
+                     text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem;">Answer</div>
+        <div id="result-answer" style="font-size: 0.9rem; line-height: 1.7; color: var(--gray-700);"></div>
+    </div>
+
+    <hr class="divider">
+
+    <!-- Chunks -->
+    <div>
+        <div class="text-muted" style="font-size: 0.75rem; font-weight: 600;
+                     text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem;">
+            Context Retrieved (what the LLM had access to)
+        </div>
+        <div id="result-chunks"></div>
+    </div>
+</div>
+
+<!-- Eval history -->
+{% if logs %}
+<div class="card mb-2">
+    <div class="card-title">Recent Evals</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Question</th>
+                <th>Faithfulness</th>
+                <th>Relevancy</th>
+                <th>Reason</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for log in logs %}
+            <tr>
+                <td style="max-width: 250px;">{{ log.question }}</td>
+                <td>
+                    {% set pct = (log.faithfulness_score * 100)|int %}
+                    {% if pct >= 80 %}
+                        <span class="badge badge-green">{{ pct }}%</span>
+                    {% elif pct >= 50 %}
+                        <span class="badge badge-yellow">{{ pct }}%</span>
+                    {% else %}
+                        <span class="badge" style="background: var(--red-bg); color: var(--red);">{{ pct }}%</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if log.relevancy_score %}
+                        {% set rpct = (log.relevancy_score * 100)|int %}
+                        {% if rpct >= 80 %}
+                            <span class="badge badge-green">{{ rpct }}%</span>
+                        {% elif rpct >= 50 %}
+                            <span class="badge badge-yellow">{{ rpct }}%</span>
+                        {% else %}
+                            <span class="badge" style="background: var(--red-bg); color: var(--red);">{{ rpct }}%</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="text-muted">—</span>
+                    {% endif %}
+                </td>
+                <td class="text-muted">{{ log.faithfulness_reason }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+<a href="{{ url_for('admin.get_dashboard') }}" class="btn btn-secondary">← Back to Dashboard</a>
+
+<script>
+function runEval(event) {
+    const question = document.getElementById('question').value.trim();
+    if (!question) {
+        alert('Enter a question first.');
+        return;
+    }
+
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = 'Running…';
+    document.getElementById('result-card').style.display = 'none';
+
+    fetch('/admin/eval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question })
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.error) {
+            alert(data.error);
+            btn.disabled = false;
+            btn.textContent = 'Run Eval';
+            return;
+        }
+
+        // color-code the score
+        const score = Math.round(data.score * 100);
+        const color = score >= 80 ? 'var(--green)' : score >= 50 ? 'var(--yellow)' : 'var(--red)';
+
+        document.getElementById('result-score').innerHTML =
+            `<span style="color: ${color}">${score}%</span>`;
+        document.getElementById('result-reason').textContent = data.reason;
+
+        const relevancy = Math.round(data.relevancy_score * 100);
+        const rColor = relevancy >= 80 ? 'var(--green)' : relevancy >= 50 ? 'var(--yellow)' : 'var(--red)';
+        document.getElementById('result-relevancy-score').innerHTML =
+            `<span style="color: ${rColor}">${relevancy}%</span>`;
+        document.getElementById('result-relevancy-reason').textContent = data.relevancy_reason;
+
+        const precision = Math.round(data.precision * 100);
+        const pColor = precision >= 80 ? 'var(--green)' : precision >= 50 ? 'var(--yellow)' : 'var(--red)';
+        document.getElementById('result-precision').innerHTML =
+            `<span style="color: ${pColor}">${precision}%</span>`;
+
+        document.getElementById('result-answer').textContent = data.answer;
+
+        // render each retrieved chunk in its own box
+        const chunksDiv = document.getElementById('result-chunks');
+        chunksDiv.innerHTML = data.chunks.map((chunk, i) => `
+            <div style="background: var(--gray-100); border-radius: 6px; padding: 0.875rem;
+                        margin-bottom: 0.5rem; font-size: 0.82rem; line-height: 1.6; color: var(--gray-700);">
+                <strong style="color: var(--blue);">Chunk ${i + 1}</strong><br>${chunk}
+            </div>
+        `).join('');
+
+        document.getElementById('result-card').style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Run Eval';
+    })
+    .catch(() => {
+        alert('Something went wrong. Check the server.');
+        btn.disabled = false;
+        btn.textContent = 'Run Eval';
+    });
+}
+</script>
+
+{% endblock %}

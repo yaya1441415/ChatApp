@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
-{% block title %}Analytics — DentaBot{% endblock %}
+{% block title %}Query Logs — RAG Lab{% endblock %}
 
 {% block content %}
 
 <div style="margin-bottom: 1.75rem; display: flex; justify-content: space-between; align-items: flex-start;">
     <div>
-        <h1 style="font-size: 1.4rem; font-weight: 700;">Analytics</h1>
-        <p class="text-muted mt-1">{{ total }} total questions asked by patients</p>
+        <h1 style="font-size: 1.4rem; font-weight: 700;">Query Logs</h1>
+        <p class="text-muted mt-1">{{ total }} queries processed by the RAG pipeline</p>
     </div>
     <button id="analyze-btn" class="btn btn-primary" onclick="runAnalysis()">
         Analyze with AI

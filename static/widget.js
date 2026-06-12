@@ -61,7 +61,7 @@
   win.id = 'dc-window';
   win.style.display = 'none';
   win.innerHTML = `
-    <div id="dc-header">Dental Assistant</div>
+    <div id="dc-header">RAG Assistant</div>
     <div id="dc-messages"></div>
     <div id="dc-input-row">
       <textarea id="dc-input" rows="1" placeholder="Type a message…"></textarea>
@@ -88,7 +88,7 @@
       apiKey = cfg.api_key || '';
       primaryColor = cfg.primary_color || primaryColor;
       document.documentElement.style.setProperty('--dc-color', primaryColor);
-      header.textContent = cfg.bot_name || 'Dental Assistant';
+      header.textContent = cfg.bot_name || 'RAG Assistant';
       if (cfg.welcome_message) addMessage('bot', cfg.welcome_message);
     })
     .catch(() => {
@@ -142,7 +142,7 @@
       },
       body: JSON.stringify({ message: text, history: historySnapshot })
     }).then(res => {
-      if (!res.ok) { botEl.textContent = 'Error: could not reach server.'; sendBtn.disabled = false; return; }
+      if (res.status === 429) { botEl.textContent = 'Error: could not reach server.'; sendBtn.disabled = false; return; }
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -162,18 +162,24 @@
               eventType = line.slice(7).trim();
             } else if (line.startsWith('data: ')) {
               const data = line.slice(6);
-              if (eventType === 'sources') {
+              if (eventType === 'status') {
+                botEl.textContent = data;
+                botEl.style.color = '#9ca3af';
+                eventType = 'message';
+              } else if (eventType === 'sources') {
                 try {
                   const { sources } = JSON.parse(data);
                   if (sources && sources.length) addSources(sources);
                 } catch (_) {}
                 eventType = 'message';
               } else if (data === '[DONE]') {
+                botEl.style.color = '';
                 history.push({ role: 'user', content: text });
                 history.push({ role: 'assistant', content: accumulated });
                 sendBtn.disabled = false;
               } else {
                 accumulated += data;
+                botEl.style.color = '';
                 botEl.textContent = accumulated;
                 messages.scrollTop = messages.scrollHeight;
               }

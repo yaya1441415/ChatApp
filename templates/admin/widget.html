@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
-{% block title %}Widget Settings — DentaBot{% endblock %}
+{% block title %}Pipeline Config — RAG Lab{% endblock %}
 
 {% block content %}
 
 <div style="max-width: 560px;">
 
     <div style="margin-bottom: 1.75rem;">
-        <h1 style="font-size: 1.4rem; font-weight: 700;">Widget Settings</h1>
-        <p class="text-muted mt-1">Customize how your chat bubble looks and behaves</p>
+        <h1 style="font-size: 1.4rem; font-weight: 700;">Pipeline Config</h1>
+        <p class="text-muted mt-1">Configure retrieval parameters and the chat interface appearance</p>
     </div>
 
     <div class="card">
@@ -17,7 +17,7 @@
 
             <div class="form-group">
                 <label for="bot_name">Bot Name</label>
-                <input type="text" id="bot_name" name="bot_name" value="{{ widget.bot_name }}" placeholder="Dental Assistant">
+                <input type="text" id="bot_name" name="bot_name" value="{{ widget.bot_name }}" placeholder="RAG Assistant">
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
@@ -56,6 +56,20 @@
                 <div style="display: flex; justify-content: space-between; margin-top: 0.3rem;">
                     <span class="text-muted" style="font-size: 0.75rem;">1 — fast, focused</span>
                     <span class="text-muted" style="font-size: 0.75rem;">20 — thorough, detailed</span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>
+                    Retrieval Threshold —
+                    <span id="threshold-val" style="color: var(--blue); font-weight: 700;">{{ widget.retrieval_threshold or 0.3 }}</span>
+                </label>
+                <input type="range" name="retrieval_threshold" min="0.1" max="0.6" step="0.05"
+                       value="{{ widget.retrieval_threshold or 0.3 }}"
+                       oninput="document.getElementById('threshold-val').textContent = parseFloat(this.value).toFixed(2)">
+                <div style="display: flex; justify-content: space-between; margin-top: 0.3rem;">
+                    <span class="text-muted" style="font-size: 0.75rem;">0.1 — retrieve more (higher recall)</span>
+                    <span class="text-muted" style="font-size: 0.75rem;">0.6 — stricter match (higher precision)</span>
                 </div>
             </div>
 

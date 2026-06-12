@@ -1,54 +1,66 @@
 {% extends 'base.html' %}
-{% block title %}Dashboard — DentaBot{% endblock %}
+{% block title %}Vector Store — RAG Lab{% endblock %}
 
 {% block content %}
 
 <!-- Page header -->
 <div style="margin-bottom: 1.75rem;">
-    <h1 style="font-size: 1.4rem; font-weight: 700;">Dashboard</h1>
-    <p class="text-muted mt-1">Welcome back, {{ current_user.doctor_name }}</p>
+    <h1 style="font-size: 1.4rem; font-weight: 700;">Vector Store</h1>
+    <p class="text-muted mt-1">Documents ingested here are chunked, propositionized, embedded, and stored as vectors.</p>
+</div>
+
+<!-- Pipeline explanation banner -->
+<div style="background: var(--blue-light); border: 1px solid #bfdbfe; border-radius: 8px;
+            padding: 1rem 1.25rem; margin-bottom: 1.75rem; font-size: 0.875rem; color: var(--blue-dark);">
+    <strong>Ingestion pipeline:</strong>
+    Upload file → Extract text → Propositionize (Llama) → Embed (all-MiniLM-L6-v2) → Save to SQLite
 </div>
 
 <!-- Stats row -->
 <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.75rem;">
     <div class="card" style="padding: 1.25rem;">
-        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Documents</div>
+        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Documents Indexed</div>
         <div style="font-size: 2rem; font-weight: 700; margin-top: 0.25rem;">{{ docs|length }}</div>
     </div>
     <div class="card" style="padding: 1.25rem;">
-        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Total Chunks</div>
+        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Propositions (Child Chunks)</div>
         <div style="font-size: 2rem; font-weight: 700; margin-top: 0.25rem;">{{ docs | sum(attribute='chunk_count') }}</div>
     </div>
     <div class="card" style="padding: 1.25rem;">
-        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Status</div>
+        <div class="text-muted" style="font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Vector Store Status</div>
         <div style="font-size: 1rem; font-weight: 600; margin-top: 0.5rem;">
             {% if docs %}
-                <span class="badge badge-green">Active</span>
+                <span class="badge badge-green">Indexed & Ready</span>
             {% else %}
-                <span class="badge badge-yellow">No docs yet</span>
+                <span class="badge badge-yellow">Empty</span>
             {% endif %}
         </div>
     </div>
 </div>
 
-<!-- Upload -->
+<!-- Upload — admin only -->
+{% if role == 'admin' %}
 <div class="card mb-2">
-    <div class="card-title">Upload Document</div>
+    <div class="card-title">Ingest a Document</div>
+    <p class="text-muted mb-1" style="font-size: 0.85rem;">
+        The file will be extracted → split into atomic propositions by Llama → each proposition embedded into a 384-dim vector → stored in SQLite.
+    </p>
     <form method="POST" action="{{ url_for('admin.upload') }}" enctype="multipart/form-data">
         <div style="display: flex; gap: 1rem; align-items: flex-end;">
             <div class="form-group" style="flex: 1; margin: 0;">
                 <label>Choose file</label>
                 <input type="file" name="file" accept=".pdf,.docx,.doc,.txt,.pptx,.csv">
             </div>
-            <button type="submit" class="btn btn-primary" style="height: 40px;">Upload</button>
+            <button type="submit" class="btn btn-primary" style="height: 40px;">Ingest</button>
         </div>
         <p class="text-muted mt-1">Supported: PDF, DOCX, TXT, PPTX, CSV — max 50 MB</p>
     </form>
 </div>
+{% endif %}
 
 <!-- Documents table -->
 <div class="card mb-2">
-    <div class="card-title">Your Documents</div>
+    <div class="card-title">Indexed Documents</div>
 
     {% if docs %}
     <table>
@@ -56,7 +68,7 @@
             <tr>
                 <th>File</th>
                 <th>Type</th>
-                <th>Chunks</th>
+                <th>Propositions</th>
                 <th>Status</th>
                 <th></th>
             </tr>
@@ -70,19 +82,26 @@
                         {{ doc.file_type.upper() }}
                     </span>
                 </td>
-                <td>{{ doc.chunk_count }}</td>
+                <td>{{ doc.chunk_count }} vectors</td>
                 <td>
                     {% if doc.processed %}
-                        <span class="badge badge-green">Processed</span>
+                        <span class="badge badge-green">Embedded</span>
+                    {% elif doc.job_id %}
+                        <span class="badge badge-yellow" id="status-{{ doc.id }}"
+                              data-job="{{ doc.job_id }}" data-doc="{{ doc.id }}">
+                            ⏳ Processing...
+                        </span>
                     {% else %}
                         <span class="badge badge-yellow">Pending</span>
                     {% endif %}
                 </td>
                 <td style="text-align: right;">
+                    {% if role == 'admin' %}
                     <form method="POST" action="{{ url_for('admin.delete', doc_id=doc.id) }}"
-                          onsubmit="return confirm('Delete {{ doc.original_filename }}?')">
+                          onsubmit="return confirm('Delete {{ doc.original_filename }} and all its vectors?')">
                         <button type="submit" class="btn btn-danger" style="padding: 0.3rem 0.75rem; font-size: 0.8rem;">Delete</button>
                     </form>
+                    {% endif %}
                 </td>
             </tr>
             {% endfor %}
@@ -91,20 +110,20 @@
     {% else %}
     <div style="text-align: center; padding: 2.5rem 1rem; color: var(--gray-400);">
         <div style="font-size: 2rem; margin-bottom: 0.5rem;">📄</div>
-        <p style="font-weight: 500;">No documents yet</p>
-        <p style="font-size: 0.85rem; margin-top: 0.25rem;">Upload a file above to get started</p>
+        <p style="font-weight: 500;">Vector store is empty</p>
+        <p style="font-size: 0.85rem; margin-top: 0.25rem;">Ingest a document above to populate it</p>
     </div>
     {% endif %}
 </div>
 
 <!-- Embed code -->
 <div class="card">
-    <div class="card-title">Your Embed Code</div>
-    <p class="text-muted mb-1">Paste this into your clinic website where you want the chat bubble to appear.</p>
+    <div class="card-title">Chat Interface Embed</div>
+    <p class="text-muted mb-1">This script tag mounts the RAG chat interface — it queries your retrieval pipeline via <code>/api/chat</code>.</p>
     <textarea rows="3" readonly onclick="this.select()"
               style="font-family: 'Courier New', monospace; font-size: 0.82rem; background: var(--gray-50); color: var(--gray-700); resize: none;">{{ embed_code }}</textarea>
     <div class="gap-row mt-2">
-        <a href="{{ url_for('admin.getWidget') }}" class="btn btn-secondary">Customize Widget</a>
+        <a href="{{ url_for('admin.getWidget') }}" class="btn btn-secondary">Pipeline Config</a>
         <button class="btn btn-secondary" onclick="
             navigator.clipboard.writeText(document.querySelector('textarea').value);
             this.textContent = 'Copied!';
@@ -112,5 +131,76 @@
         ">Copy Code</button>
     </div>
 </div>
+
+<!-- Invite member — admin only -->
+{% if role == 'admin' %}
+<div class="card mt-2">
+    <div class="card-title">Invite a Team Member</div>
+    <p class="text-muted mb-1" style="font-size: 0.85rem;">They will join as a member and can use the chat interface.</p>
+    <div style="display: flex; gap: 1rem; align-items: flex-end;">
+        <div class="form-group" style="flex: 1; margin: 0;">
+            <label>Email address</label>
+            <input type="email" id="invite-email" placeholder="colleague@company.com">
+        </div>
+        <button class="btn btn-primary" style="height: 40px;" onclick="sendInvite()">Send Invite</button>
+    </div>
+    <div id="invite-result" style="margin-top: 0.75rem; display: none;">
+        <p style="font-size: 0.85rem; color: var(--gray-600); margin-bottom: 0.25rem;">Share this link:</p>
+        <div style="display: flex; gap: 0.5rem;">
+            <input id="invite-link" type="text" readonly onclick="this.select()"
+                   style="flex: 1; font-family: monospace; font-size: 0.82rem; background: var(--gray-50);">
+            <button class="btn btn-secondary" onclick="
+                navigator.clipboard.writeText(document.getElementById('invite-link').value);
+                this.textContent = 'Copied!';
+                setTimeout(() => this.textContent = 'Copy', 2000);
+            ">Copy</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<script>
+  function sendInvite() {
+    const email = document.getElementById('invite-email').value.trim();
+    if (!email) return;
+    fetch('/admin/invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `email=${encodeURIComponent(email)}`
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.link) {
+        document.getElementById('invite-link').value = data.link;
+        document.getElementById('invite-result').style.display = 'block';
+        document.getElementById('invite-email').value = '';
+      } else {
+        alert(data.error || 'Failed to create invite');
+      }
+    });
+  }
+</script>
+
+<script>
+  document.querySelectorAll('[data-job]').forEach(badge => {
+    const jobId = badge.dataset.job;
+    const interval = setInterval(() => {
+      fetch(`/admin/jobs/${jobId}`)
+        .then(r => r.json())
+        .then(data => {
+          if (data.state === 'SUCCESS') {
+            clearInterval(interval);
+            const chunks = data.meta?.chunks ?? '?';
+            badge.textContent = `✅ Embedded (${chunks} chunks)`;
+            badge.className = 'badge badge-green';
+          } else if (data.state === 'FAILURE') {
+            clearInterval(interval);
+            badge.textContent = '❌ Failed';
+            badge.className = 'badge badge-red';
+          }
+        });
+    }, 2000);
+  });
+</script>
 
 {% endblock %}

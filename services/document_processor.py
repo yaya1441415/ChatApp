@@ -1,40 +1,26 @@
-import chromadb
-import time
+from sentence_transformers import SentenceTransformer
 from groq import Groq
+from app import create_app
+from extensions import db
+from models import ParentChunk
+from models import Embedding
+from extensions import celery
+from models import Document
+import uuid
+import time
+import pdfplumber
 import json
 
 _model = None
-_chroma_client = None
 
 def _get_model():
     global _model
     if _model is None:
-        from sentence_transformers import SentenceTransformer
         _model = SentenceTransformer('all-MiniLM-L6-v2')
     return _model
 
-def _get_client(chroma_path):
-    global _chroma_client
-    if _chroma_client is None:
-        _chroma_client = chromadb.PersistentClient(path=chroma_path)
-    return _chroma_client
-
-def get_collection(dentist_id: str, chroma_path: str):
-    client = _get_client(chroma_path)
-    # collection names must be alphanumeric, strip hyphens from UUID
-    name = 'd' + dentist_id.replace('-', '')
-    return client.get_or_create_collection(name=name)
-
-def _chunk(text: str, size=1000, overlap=200):
-    chunks, start = [], 0
-    while start < len(text):
-        chunks.append(text[start:start + size])
-        start += size - overlap
-    return chunks
-
 def _extract(filepath: str, file_type: str) -> str:
     if file_type == 'pdf':
-        import pdfplumber
         with pdfplumber.open(filepath) as pdf:
             return '\n'.join(page.extract_text() or '' for page in pdf.pages)
 
@@ -65,34 +51,15 @@ def _extract(filepath: str, file_type: str) -> str:
 
     return ''
 
-def process_document(filepath: str, file_type: str, dentist_id: str, document_id: str, chroma_path: str, groq_api_key) -> int:
-    text = _extract(filepath, file_type).strip()
-    if not text:
-        return 0
-
-    chunks = _propositionize(text, groq_api_key)
-    embeddings = _get_model().encode(chunks).tolist()
-    collection = get_collection(dentist_id, chroma_path)
-
-    collection.add(
-        ids=[f'{document_id}_{i}' for i in range(len(chunks))],
-        documents=chunks,
-        embeddings=embeddings,
-        metadatas=[{'document_id': document_id, 'chunk_index': i} for i in range(len(chunks))],
-    )
-
-    return len(chunks)
-
-def delete_document_chunks(dentist_id: str, document_id: str, chroma_path: str):
-    collection = get_collection(dentist_id, chroma_path)
-    results = collection.get(where={'document_id': document_id})
-    if results['ids']:
-        collection.delete(ids=results['ids'])
+def delete_document_chunks(dentist_id: str, document_id: str):
+    from models import ParentChunk
+    Embedding.query.filter_by(dentist_id=dentist_id, document_id=document_id).delete()
+    ParentChunk.query.filter_by(dentist_id=dentist_id, document_id=document_id).delete()
+    db.session.commit()
 
 def _propositionize(text, groq_api_key):
-
     client = Groq(api_key=groq_api_key)
-    propositions = []
+    results  = [] #list of (propositions, parent_segmets)
 
     # process in segments of 2000 chars so we don't exceed context limits
     segments = [text[i:i+2000] for i in range(0, len(text), 2000)]
@@ -109,9 +76,65 @@ def _propositionize(text, groq_api_key):
         content = response.choices[0].message.content
         try:
             facts = json.loads(content)
-            propositions.extend(facts)
+            for fact in facts:
+                results.append((fact, segment))
         except (json.JSONDecodeError, ValueError):
             pass  # skip bad segment
 
-    return propositions
+    return results
 
+def process_document(filepath, file_type, dentist_id, document_id, groq_api_key):
+    text = _extract(filepath, file_type).strip()
+    if not text:
+        return 0
+
+    results = _propositionize(text, groq_api_key)
+    if not results:
+        return 0
+
+    embeddings = _get_model().encode([r[0] for r in results]).tolist()
+    parent_cache = {}
+
+    for (proposition, segment), emb in zip(results, embeddings):
+        if segment not in parent_cache:
+            parent = ParentChunk(
+                id=str(uuid.uuid4()),
+                dentist_id=dentist_id,
+                document_id=document_id,
+                text=segment
+            )
+            db.session.add(parent)
+            db.session.flush()  # get parent.id without full commit
+            parent_cache[segment] = parent.id
+
+        row = Embedding(
+            id=str(uuid.uuid4()),
+            dentist_id=dentist_id,
+            document_id=document_id,
+            chunk_text=proposition,
+            embedding_json=json.dumps(emb),
+            parent_id=parent_cache[segment]
+        )
+        db.session.add(row)
+
+    db.session.commit()
+    return len(results)
+
+#celery task
+@celery.task(bind=True)
+def process_document_task(self, filepath, file_type, dentist_id, document_id, groq_api_key):
+    app = create_app()
+    with app.app_context():
+        try:
+            self.update_state(state='PROGRESS', meta={'status': 'processing'})
+            count = process_document(filepath, file_type, dentist_id, document_id, groq_api_key)
+            doc = Document.query.get(document_id)
+            if doc:
+                doc.processed = True
+                doc.chunk_count = count
+                db.session.commit()
+            
+            return {'status':'done', 'chunks':count}
+        except Exception as e:
+            self.update_state(state='FAILURE', meta={'status': 'failed', 'error': str(e)})
+            raise

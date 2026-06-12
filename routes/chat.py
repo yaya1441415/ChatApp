@@ -4,7 +4,7 @@ from flask import Blueprint, request, jsonify, Response, stream_with_context
 from flask import current_app
 from services.rag_service_test import stream_chat_llama  # active model: Llama 3.3 70B via Groq
 # from services.rag_service import stream_chat           # swap in to use Claude instead
-from models import Dentist, WidgetConfig, Document, ChatLog
+from models import Organization, WidgetConfig, Document, ChatLog
 from extensions import limiter
 from extensions import db
 import uuid
@@ -14,9 +14,8 @@ chat_bp = Blueprint('api', __name__, url_prefix='/api')
 
 @chat_bp.route('/widget-config/<dentist_id>', methods = ['GET'])
 def widget_info(dentist_id):
-    dentist = Dentist.query.get(dentist_id)
-
-    if not dentist:
+    org = Organization.query.get(dentist_id)
+    if not org:
         return jsonify({'error': 'not found'}), 404
     
     widget = WidgetConfig.query.filter_by(dentist_id=dentist_id).first()
@@ -49,9 +48,8 @@ def chat(dentist_id):
             'Access-Control-Allow-Methods': 'POST, OPTIONS'
         })
 
-    # verify dentist exists
-    dentist = Dentist.query.get(dentist_id)
-    if not dentist:
+    org = Organization.query.get(dentist_id)
+    if not org:
         return jsonify({'error': 'not found'}), 404
 
     # parse the request body
@@ -71,8 +69,9 @@ def chat(dentist_id):
     if widget and widget.api_key and widget.api_key != api_key_header:
         return jsonify({'error': 'invalid api key'}), 401
 
-    bot_name = widget.bot_name if widget else 'Dental Assistant'
+    bot_name = widget.bot_name if widget else 'RAG Assistant'
     top_k = widget.top_k if widget else 5
+    retrieval_threshold = widget.retrieval_threshold if widget else 0.3
 
     # build {doc_id: original_filename} for source attribution
     docs = Document.query.filter_by(dentist_id=dentist_id).all()
@@ -88,13 +87,14 @@ def chat(dentist_id):
             query=message,
             dentist_id=dentist_id,
             conversation_history=history,
-            widget_config={'bot_name': bot_name, 'top_k': top_k},
-            chroma_path=current_app.config['CHROMA_DB_PATH'],
+            widget_config={'bot_name': bot_name, 'top_k': top_k, 'retrieval_threshold': retrieval_threshold},
             groq_api_key=os.environ['GROQ_API_KEY'],
             doc_name_map=doc_name_map
         ):
             if event_type == 'text':
                 yield f'data: {payload}\n\n'
+            elif event_type == 'status':
+                yield f'event: status\ndata: {payload}\n\n'
             elif event_type == 'sources':
                 yield f'event: sources\ndata: {json.dumps({"sources": payload})}\n\n'
         yield 'data: [DONE]\n\n'
@@ -109,3 +109,6 @@ def chat(dentist_id):
             'Cache-Control': 'no-cache',
         }
     )
+
+
+

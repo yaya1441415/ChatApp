@@ -68,3 +68,16 @@ Always respond in the same language the patient uses."""
                     source_names.append(name)
         if source_names:
             yield ('sources', source_names)
+
+
+def score_precision_at_k(all_scores, threshhold=0.3):
+    """
+        Of the top-k chunks retrieved, what fraction passed the relevance threshold?
+        Returns a float 0.0-1.0
+    """
+    if not all_scores:
+        return 0.0
+    relevant = [s for s in all_scores if s > threshhold]
+    return round(len(relevant)/len(all_scores), 3)
+
+
